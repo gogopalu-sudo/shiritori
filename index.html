@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>しりとり vs AI</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a2e;
+    color: #eee;
+    font-family: 'Segoe UI', 'Hiragino Sans', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 24px 16px;
+  }
+  h1 {
+    font-size: 2rem;
+    letter-spacing: 0.1em;
+    margin-bottom: 6px;
+    background: linear-gradient(135deg, #a78bfa, #60a5fa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  #subtitle { color: #888; font-size: 13px; margin-bottom: 20px; }
+
+  #scoreboard {
+    display: flex;
+    gap: 32px;
+    margin-bottom: 16px;
+    font-size: 14px;
+    color: #aaa;
+  }
+  #scoreboard span { font-size: 22px; font-weight: bold; color: #fff; }
+
+  #timer-bar-wrap {
+    width: 360px;
+    height: 6px;
+    background: #333;
+    border-radius: 3px;
+    margin-bottom: 20px;
+    overflow: hidden;
+  }
+  #timer-bar {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #a78bfa, #60a5fa);
+    transition: width 0.1s linear, background 0.5s;
+    border-radius: 3px;
+  }
+
+  #log {
+    width: 360px;
+    max-height: 320px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 20px;
+    padding-right: 4px;
+  }
+  #log::-webkit-scrollbar { width: 4px; }
+  #log::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+
+  .msg {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    animation: pop 0.2s ease;
+  }
+  @keyframes pop { from { opacity:0; transform: translateY(6px); } to { opacity:1; transform: none; } }
+  .msg.player { flex-direction: row-reverse; }
+  .bubble {
+    max-width: 220px;
+    padding: 9px 14px;
+    border-radius: 18px;
+    font-size: 16px;
+    line-height: 1.4;
+  }
+  .msg.ai .bubble {
+    background: #2d2d4e;
+    border-bottom-left-radius: 4px;
+    color: #c4b5fd;
+  }
+  .msg.player .bubble {
+    background: #3b3b6b;
+    border-bottom-right-radius: 4px;
+    color: #93c5fd;
+  }
+  .msg.system .bubble {
+    background: transparent;
+    color: #f87171;
+    font-size: 13px;
+    text-align: center;
+    width: 100%;
+  }
+  .avatar {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+  .ai .avatar { background: #3b2d6b; }
+  .player .avatar { background: #2d3b6b; }
+
+  #input-area {
+    display: flex;
+    gap: 8px;
+    width: 360px;
+  }
+  #word-input {
+    flex: 1;
+    background: #2a2a45;
+    border: 1.5px solid #4a4a7a;
+    color: #fff;
+    padding: 10px 14px;
+    border-radius: 24px;
+    font-size: 16px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  #word-input:focus { border-color: #a78bfa; }
+  #word-input:disabled { opacity: 0.4; }
+  #send-btn {
+    background: linear-gradient(135deg, #a78bfa, #60a5fa);
+    border: none;
+    color: #fff;
+    padding: 10px 20px;
+    border-radius: 24px;
+    font-size: 15px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+  #send-btn:disabled { opacity: 0.35; cursor: default; }
+
+  #hint {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #666;
+    text-align: center;
+  }
+  .next-char {
+    display: inline-block;
+    background: #a78bfa22;
+    border: 1px solid #a78bfa55;
+    border-radius: 6px;
+    padding: 1px 8px;
+    color: #c4b5fd;
+    font-weight: bold;
+    font-size: 15px;
+  }
+
+  #result-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+  }
+  #result-overlay.show { display: flex; }
+  #result-box {
+    background: #1e1e38;
+    border: 1px solid #4a4a7a;
+    border-radius: 20px;
+    padding: 36px 48px;
+    text-align: center;
+    animation: pop 0.3s ease;
+  }
+  #result-box h2 { font-size: 2rem; margin-bottom: 8px; }
+  #result-box p { color: #aaa; margin-bottom: 24px; }
+  #result-box button {
+    background: linear-gradient(135deg, #a78bfa, #60a5fa);
+    border: none;
+    color: #fff;
+    padding: 12px 32px;
+    border-radius: 24px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+
+  .used-tag { font-size: 10px; color: #888; margin-left: 4px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<h1>しりとり</h1>
+<p id="subtitle">vs AI — 制限時間10秒</p>
+
+<div id="scoreboard">
+  <div style="text-align:center">あなた<br><span id="s-player">0</span></div>
+  <div style="text-align:center">AI<br><span id="s-ai">0</span></div>
+  <div style="text-align:center">ラウンド<br><span id="s-round">1</span></div>
+</div>
+
+<div id="timer-bar-wrap"><div id="timer-bar"></div></div>
+
+<div id="log"></div>
+
+<div id="input-area">
+  <input id="word-input" type="text" placeholder="ひらがなで入力…" autocomplete="off" maxlength="20">
+  <button id="send-btn">送る</button>
+</div>
+<div id="hint">次の文字: <span class="next-char" id="next-char">?</span></div>
+
+<div id="result-overlay">
+  <div id="result-box">
+    <h2 id="result-title"></h2>
+    <p id="result-desc"></p>
+    <button onclick="startGame()">もう一度</button>
+  </div>
+</div>
+
+<script>
+// ---- AIの語彙 (カタカナ→ひらがな変換済みで内部管理) ----
+const VOCAB = [
+  "りんご","ごりら","らっぱ","ぱいなっぷる","るびー","びーる","るーれっと",
+  "とけい","いぬ","ぬいぐるみ","みかん","んこ",
+  "かめ","めだか","かに","にわとり","りす","すいか","かえる",
+  "えび","びわ","わに","にんじん","んじゃ",
+  "たこ","こあら","らくだ","だちょう","うさぎ","ぎた",
+  "さる","るすばん","んまい",
+  "はと","とら","らいおん","んがく",
+  "きつね","ねこ","こいぬ","ぬまがえる",
+  "おに","にほん","んかい",
+  "やま","まぐろ","ろば","ばなな","なまけもの","のはら",
+  "くじら","らっこ","こむぎ","ぎんが","がっこう","うみ",
+  "しか","かばん","んこ",
+  "ぞう","うめ","めがね","ねずみ","みそ","そら","らーめん",
+  "てんぐ","ぐりこ","このは","はくちょう","うちわ","わかめ",
+  "あひる","るびー","びよう","うた","たぬき","きのこ","こぶた",
+  "ふえ","えんぴつ","つき","きしゃ","やきとり","りか","かがく",
+  "しんかんせん","んかい","いか","かさ","さかな","なす","すずめ",
+  "めいろ","ろうそく","くじ","じてんしゃ","やきそば","ばくだん",
+  "んすい", "いろは","はなび","びんごー","ごま","まつり","りょこう",
+  "うそ","そば","ばった","たまご","ごきぶり","りぼん","んきょく",
+  "くすり","りゅう","うんどう","うきわ","わらい","いちご","ごんぎつね",
+  "ねっこ","こいのぼり","りんどう","うまや","やかん","んき",
+  "すいぞくかん","んかん","かんがるー","るーれっと","とうもろこし",
+  "しましま","まりも","もぐら","らっぱ","ぱんだ","だるま","まくら",
+  "らくがき","きちょう","うちゅう","うつぼ","ぼーる","るすばん",
+  "なわとび","びっくり","りゅうぐう","うたがい","いわし","しおり",
+  "りんく","くるみ","みつばち","ちきゅう","うりぼう","うちでのこづち",
+  "ちどり","りんしょく","くぬぎ","ぎなた","たわし","しろくま",
+  "まねきねこ","このみ","みかづき","きのう","うろこ","ころも",
+  "もやし","しばいぬ","ぬりえ","えのぐ","ぐんて","てぶくろ",
+  "ろうか","かたち","ちきゅう"
+];
+
+// normalize: カタカナ→ひらがな、長音などの正規化
+function norm(s) {
+  return s.trim()
+    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .toLowerCase();
+}
+
+// 「ん」で終わる → NG
+function endsWithN(w) { return w.endsWith('ん'); }
+
+// 小文字→対応大文字
+const SMALL_TO_BIG = {'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','っ':'つ','ゃ':'や','ゅ':'ゆ','ょ':'よ'};
+function lastChar(w) {
+  const c = w[w.length - 1];
+  return SMALL_TO_BIG[c] || c;
+}
+function firstChar(w) {
+  const c = w[0];
+  return SMALL_TO_BIG[c] || c;
+}
+
+let used = new Set();
+let currentChar = '';
+let timerInterval = null;
+let timeLeft = 0;
+let playerScore = 0;
+let aiScore = 0;
+let round = 1;
+let playerTurn = true;
+let gameOver = false;
+const TIME_LIMIT = 10;
+
+const log = document.getElementById('log');
+const input = document.getElementById('word-input');
+const sendBtn = document.getElementById('send-btn');
+const nextCharEl = document.getElementById('next-char');
+const timerBar = document.getElementById('timer-bar');
+
+function addMsg(text, who, extra = '') {
+  const div = document.createElement('div');
+  div.className = `msg ${who}`;
+  const avatar = who === 'ai' ? '🤖' : who === 'player' ? '😊' : '';
+  if (who === 'system') {
+    div.innerHTML = `<div class="bubble">${text}</div>`;
+  } else {
+    div.innerHTML = `<div class="avatar">${avatar}</div><div class="bubble">${text}${extra}</div>`;
+  }
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function startTimer(onExpire) {
+  clearInterval(timerInterval);
+  timeLeft = TIME_LIMIT;
+  timerBar.style.width = '100%';
+  timerBar.style.background = 'linear-gradient(90deg, #a78bfa, #60a5fa)';
+  timerInterval = setInterval(() => {
+    timeLeft -= 0.1;
+    const pct = Math.max(0, timeLeft / TIME_LIMIT * 100);
+    timerBar.style.width = pct + '%';
+    if (pct < 30) timerBar.style.background = 'linear-gradient(90deg, #f87171, #fb923c)';
+    if (timeLeft <= 0) {
+      clearInterval(timerInterval);
+      onExpire();
+    }
+  }, 100);
+}
+
+function stopTimer() { clearInterval(timerInterval); timerBar.style.width = '100%'; }
+
+function setInputEnabled(v) {
+  input.disabled = !v;
+  sendBtn.disabled = !v;
+  if (v) { input.focus(); }
+}
+
+function updateScoreboard() {
+  document.getElementById('s-player').textContent = playerScore;
+  document.getElementById('s-ai').textContent = aiScore;
+  document.getElementById('s-round').textContent = round;
+}
+
+function showResult(title, desc) {
+  gameOver = true;
+  stopTimer();
+  setInputEnabled(false);
+  document.getElementById('result-title').textContent = title;
+  document.getElementById('result-desc').textContent = desc;
+  document.getElementById('result-overlay').classList.add('show');
+}
+
+function aiTurn() {
+  setInputEnabled(false);
+  nextCharEl.textContent = currentChar;
+
+  // AIが単語を選ぶ (少し「考える」演出)
+  setTimeout(() => {
+    const candidates = VOCAB.filter(w =>
+      firstChar(norm(w)) === currentChar && !used.has(norm(w)) && !endsWithN(norm(w))
+    );
+
+    if (candidates.length === 0) {
+      // AIが詰んだ
+      addMsg('…うーん、思いつかない！負けた！', 'ai');
+      playerScore++;
+      updateScoreboard();
+      setTimeout(() => {
+        round++;
+        if (round > 5) { showResult('ゲーム終了！', `あなた ${playerScore} - AI ${aiScore}`); return; }
+        updateScoreboard();
+        nextRound();
+      }, 1200);
+      return;
+    }
+
+    const word = candidates[Math.floor(Math.random() * candidates.length)];
+    used.add(norm(word));
+    currentChar = lastChar(norm(word));
+    nextCharEl.textContent = currentChar;
+    addMsg(word, 'ai');
+    aiScore++; // AIが答えたらAIポイント
+    updateScoreboard();
+
+    // プレイヤーターンへ
+    playerTurn = true;
+    setInputEnabled(true);
+    startTimer(() => {
+      if (!gameOver) {
+        addMsg('時間切れ！', 'system');
+        aiScore++;
+        updateScoreboard();
+        setTimeout(() => {
+          round++;
+          if (round > 5) { showResult('ゲーム終了！', `あなた ${playerScore} - AI ${aiScore}`); return; }
+          updateScoreboard();
+          nextRound();
+        }, 1000);
+      }
+    });
+  }, 600 + Math.random() * 800);
+}
+
+function submitWord() {
+  if (!playerTurn || gameOver) return;
+  const raw = input.value;
+  const word = norm(raw);
+  input.value = '';
+
+  if (!word) return;
+
+  // ひらがなのみチェック
+  if (!/^[ぁ-んー]+$/.test(word)) {
+    addMsg('ひらがなで入力してください', 'system');
+    return;
+  }
+
+  // 最初の文字チェック
+  if (currentChar && firstChar(word) !== currentChar) {
+    addMsg(`「${currentChar}」から始まる言葉を言ってね`, 'system');
+    return;
+  }
+
+  // 使用済みチェック
+  if (used.has(word)) {
+    addMsg('その言葉はもう使いました！', 'system');
+    return;
+  }
+
+  // 「ん」終わりチェック
+  if (endsWithN(word)) {
+    addMsg('「ん」で終わってはダメ！', 'system');
+    playerScore = Math.max(0, playerScore);
+    aiScore++;
+    updateScoreboard();
+    setTimeout(() => {
+      round++;
+      if (round > 5) { showResult('ゲーム終了！', `あなた ${playerScore} - AI ${aiScore}`); return; }
+      updateScoreboard();
+      nextRound();
+    }, 1000);
+    return;
+  }
+
+  // OK!
+  stopTimer();
+  used.add(word);
+  currentChar = lastChar(word);
+  playerScore++;
+  updateScoreboard();
+  addMsg(raw, 'player');
+  playerTurn = false;
+  aiTurn();
+}
+
+function nextRound() {
+  used = new Set();
+  // 最初の言葉をAIが出す
+  const starters = VOCAB.filter(w => !endsWithN(norm(w)));
+  const start = starters[Math.floor(Math.random() * starters.length)];
+  used.add(norm(start));
+  currentChar = lastChar(norm(start));
+  nextCharEl.textContent = currentChar;
+  addMsg(`ラウンド ${round} ！「${start}」`, 'ai');
+  playerTurn = true;
+  setInputEnabled(true);
+  startTimer(() => {
+    if (!gameOver) {
+      addMsg('時間切れ！', 'system');
+      aiScore++;
+      updateScoreboard();
+      setTimeout(() => {
+        round++;
+        if (round > 5) { showResult('ゲーム終了！', `あなた ${playerScore} - AI ${aiScore}`); return; }
+        updateScoreboard();
+        nextRound();
+      }, 1000);
+    }
+  });
+}
+
+function startGame() {
+  used = new Set();
+  playerScore = 0;
+  aiScore = 0;
+  round = 1;
+  gameOver = false;
+  playerTurn = true;
+  currentChar = '';
+  log.innerHTML = '';
+  document.getElementById('result-overlay').classList.remove('show');
+  updateScoreboard();
+  setInputEnabled(false);
+  addMsg('よーし、しりとりしよう！', 'ai');
+  setTimeout(nextRound, 800);
+}
+
+sendBtn.addEventListener('click', submitWord);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') submitWord(); });
+
+startGame();
+</script>
+</body>
+</html>
